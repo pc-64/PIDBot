@@ -32,10 +32,10 @@ bool Bat_Discharged = false;
 #define resetVoltage      (2 * 3.7 * 50.76)
 
 // Angle calculations from MPU-6050--------------------------------
-float kc = 0.0002;
-float kv = 0.02;
-float kp = 0.2;
-float kd = 0.025 / (2 * 0.003);
+float kc = 0.0001;
+float kv = 0.025;
+float kp = 0.24;
+float kd = 0.025/ (2 * 0.003);
 
 #define MPU6050      0x68
 #define ACCEL_CONFIG 0x1C
@@ -272,7 +272,7 @@ void sendBlueToothData()
   pkt.angle   = (int16_t)(robot_angle * 100.0f);
   pkt.acc     = (int16_t)(Acc_angle * 100.0f);
   pkt.power   = (uint8_t)MotorPower;
-  pkt.gyro    = (int16_t)GyZ;
+  pkt.gyro    = (int16_t)(-GyZ);
 
   // Быстрый расчёт XOR по 7 байтам данных (индексы 2..8)
  
@@ -472,10 +472,10 @@ void angle_setup()
   int16_t GyZ_avg = GyZ_sum / valid_samples;
 
   GyZ_offset = -GyZ_avg;
-  AcX_offset = -AcX_avg;
-  AcY_offset = 8192 - AcY_avg;
+  AcX_offset = 0;
+  AcY_offset = 0;
 
-  robot_angle = atan2((float)(AcX_avg + AcX_offset), (float)(AcY_avg + AcY_offset)) * 57.2958f;
+  robot_angle = atan2((float)(AcY_avg + AcY_offset), -(float)(AcX_avg + AcX_offset)) * 57.2958f;
 
   for (uint8_t i = 0; i < 16; i++)
   {
@@ -516,10 +516,15 @@ void angle_calc()
   AcX += AcX_offset;
   AcY += AcY_offset;
   GyZ += GyZ_offset;
+// В angle_calc():
+int32_t ax = (int32_t)AcX + AcX_offset;
+int32_t ay = -(int32_t)AcY + AcY_offset;
+robot_angle -= GyZ * 6.07968E-5;
+//robot_angle -= GyZ * 3.114E-5f;
+Acc_angle = atan2((float)ay, -(float)ax) * 57.2958f;
+//Acc_angle = atan2((float)AcX, (float)AcY) * 57.2958f;
+robot_angle = robot_angle * Gyro_amount + Acc_angle * (1.0f - Gyro_amount);
 
-  robot_angle -= GyZ * 6.07968E-5;
-  Acc_angle = atan2((float)AcX, (float)AcY) * 57.2958f;
-  robot_angle = robot_angle * Gyro_amount + Acc_angle * (1.0f - Gyro_amount);
 
   if (robot_angle > 65 || robot_angle < -65) vertical = false;
   if (fabs(robot_angle + angle_offset) < 1.0f) vertical = true;
