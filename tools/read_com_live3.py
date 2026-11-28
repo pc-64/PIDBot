@@ -69,6 +69,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import serial
+import struct
 from prompt_toolkit import PromptSession
 from prompt_toolkit.patch_stdout import patch_stdout
 
@@ -835,38 +836,28 @@ class SerialWorker:
             else:
                 print("[SERIAL] Порт не подключен. Команда не отправлена.")
 
-    def _parse_stx_packet(self, payload: bytes):
-        """
-        Разбирает пакет формата:
-        <STX> robot_angle <0x01> Acc_angle <0x04> MotorPower% <0x05> gyro_rate <ETX>
-        """
-        try:
-            part1, rest = payload.split(b"\x01", 1)
-            part2, rest = rest.split(b"\x04", 1)
-            part3, part4 = rest.split(b"\x05", 1)
-
-            robot_ang = float(part1.decode("ascii").strip())
-            acc_ang = float(part2.decode("ascii").strip())
-            motor_pwr_pct = float(part3.decode("ascii").strip())
-            gyro_rate = float(part4.decode("ascii").strip())
-
-            point = {
-                "ang": round(robot_ang, 4),
-                "acc": round(acc_ang, 4),
-                "gyr": round(gyro_rate, 2),
-                "pid": round(motor_pwr_pct, 2),
-            }
-            with data_lock:
-                telemetry_buffer.append(point)
-
-            self.logger.log(
-                "RX_PKT",
-                f"ang={robot_ang:.4f}, acc={acc_ang:.4f}, pwr={motor_pwr_pct:.1f}%, gyro={gyro_rate:.2f}°/s",
-            )
-        except Exception as e:
-            err_msg = f"[PKT_ERR] Битый пакет {payload!r}: {e}"
-            print(err_msg)
-            self.logger.log("ERR_PKT", err_msg)
+    def _parse_stx_packet(self, pkt: bytes) -> bool:
+        if len(pkt) != 11:
+            return False
+        hdr1, hdr2, ang_x100, acc_x100, pwr_raw, gyro_raw, crc, footer = struct.unpack("<BBhhBhBB", pkt)
+        if hdr1 != 0xAA or hdr2 != 0x55 or footer != 0x03:
+            return False
+        calc_crc = 0
+        for b in bytes(memoryview(pkt))[2:9]:
+            calc_crc ^= b
+        if calc_crc != crc:
+            self.logger.log("ERR_CRC", f"CRC mismatch: exp {calc_crc:#04x}, got {crc:#04x}")
+            return False
+        point = {
+            "ang": round(ang_x100 / 100.0, 4),
+            "acc": round(acc_x100 / 100.0, 4),
+            "gyr": round(gyro_raw / 65.536, 2),
+            "pid": round(pwr_raw * 0.39215686, 2),
+        }
+        with data_lock:
+            telemetry_buffer.append(point)
+        self.logger.log("RX_BIN", f"ang={point.get('ang'):.2f}, acc={point.get('acc'):.2f}, pwr={point.get('pid'):.1f}%, gyro={point.get('gyr'):.2f}°/s")
+        return True
 
     def run(self):
         rx_buf = bytearray()
@@ -893,34 +884,39 @@ class SerialWorker:
                     rx_buf.extend(chunk)
 
                     while rx_buf:
-                        if rx_buf.startswith(b"\x02"):
-                            etx_idx = rx_buf.find(b"\x03")
-                            if etx_idx == -1:
-                                if len(rx_buf) > 128:
-                                    rx_buf.pop(0)
+                        hdr_idx = rx_buf.find(b"\xaa\x55")
+                        if hdr_idx == 0:
+                            if len(rx_buf) < 11:
                                 break
-                            packet_body = bytes(rx_buf[1:etx_idx])
-                            del rx_buf[: etx_idx + 1]
-                            self._parse_stx_packet(packet_body)
-                        else:
-                            nl_idx = rx_buf.find(b"\n")
-                            stx_idx = rx_buf.find(b"\x02")
-
-                            if stx_idx != -1 and (nl_idx == -1 or stx_idx < nl_idx):
-                                text_bytes = bytes(rx_buf[:stx_idx])
-                                del rx_buf[:stx_idx]
-                            elif nl_idx != -1:
-                                text_bytes = bytes(rx_buf[: nl_idx + 1])
-                                del rx_buf[: nl_idx + 1]
+                            pkt = bytes(rx_buf[:11])
+                            if self._parse_stx_packet(pkt):
+                                del rx_buf[:11]
                             else:
-                                if len(rx_buf) > 256:
-                                    rx_buf.clear()
-                                break
-
-                            line = text_bytes.decode("utf-8", errors="replace").strip()
-                            if line:
-                                self.logger.log("RX", line)
-                                print(f"[MCU] {line}")
+                                rx_buf.pop(0)
+                            continue
+                        if hdr_idx == -1 and rx_buf[-1] == 0xAA:
+                            if len(rx_buf) > 1:
+                                line = bytes(rx_buf[:-1]).decode("utf-8", errors="ignore").strip()
+                                if line and all(0x20 <= ord(c) <= 0x7E or ord(c) >= 0x400 for c in line):
+                                    self.logger.log("RX", line)
+                                    print(f"[MCU] {line}")
+                                del rx_buf[:-1]
+                            break
+                        nl_idx = rx_buf.find(b"\n")
+                        if hdr_idx != -1 and (nl_idx == -1 or hdr_idx < nl_idx):
+                            raw_txt = bytes(rx_buf[:hdr_idx])
+                            del rx_buf[:hdr_idx]
+                        elif nl_idx != -1:
+                            raw_txt = bytes(rx_buf[:nl_idx + 1])
+                            del rx_buf[:nl_idx + 1]
+                        else:
+                            if len(rx_buf) > 256:
+                                rx_buf.clear()
+                            break
+                        line = raw_txt.decode("utf-8", errors="ignore").strip()
+                        if line and all(0x20 <= ord(c) <= 0x7E or ord(c) >= 0x400 for c in line):
+                            self.logger.log("RX", line)
+                            print(f"[MCU] {line}")
 
             except (serial.SerialException, OSError) as e:
                 with self.ser_lock:
