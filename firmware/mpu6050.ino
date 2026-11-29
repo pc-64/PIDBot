@@ -176,8 +176,8 @@ void loop()
       // 1. Мгновенные однобуквенные команды
       if (c == 'w' || c == 'W')      { rx_idx = 0; drive_cmd = 55.0;  cmd_timeout = 60; continue; }
       else if (c == 's' || c == 'S') { rx_idx = 0; drive_cmd = -55.0; cmd_timeout = 60; continue; }
-      else if (c == 'a' || c == 'A') { rx_idx = 0; turn_cmd = 10;    cmd_timeout = 60; continue; }
-      else if (c == 'd' || c == 'D') { rx_idx = 0; turn_cmd = -10;     cmd_timeout = 60; continue; }
+      else if (c == 'a' || c == 'A') { rx_idx = 0; turn_cmd = -10;    cmd_timeout = 60; continue; }
+      else if (c == 'd' || c == 'D') { rx_idx = 0; turn_cmd = 10;     cmd_timeout = 60; continue; }
       else if (c == 'x' || c == 'X') { rx_idx = 0; drive_cmd = 0.0;   turn_cmd = 0; cmd_timeout = 0; continue; }
       else if (c == '0' && rx_idx == 0)
       {
