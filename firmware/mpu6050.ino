@@ -64,8 +64,8 @@ float Acc_angle;
 bool vertical = false;
 bool GyZ_filter_on = true;
 
-#define Gyro_amount 0.990
-
+//#define Gyro_amount 0.990
+float Gyro_amount = 0.990;
 // Motor control---------------------------------------------------
 #define PWM_A_MOTOR1 OCR2A
 #define PWM_B_MOTOR1 OCR1B
@@ -211,6 +211,10 @@ void loop()
           else if (key == 'i' || key == 'I') kc = val;
           else if (key == 'k' || key == 'K') kd = val;
           else if (key == 'v' || key == 'V') kv = val;
+          else if (key == 'g' || key == 'G')
+          {
+            if (val >= 0.0f && val <= 1.0f) Gyro_amount = val;
+          }
         }
         rx_idx = 0;
       }
