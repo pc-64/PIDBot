@@ -34,8 +34,8 @@ bool Bat_Discharged = false;
 // Angle calculations from MPU-6050--------------------------------
 float kc = 0.0001;
 float kv = 0.025;
-float kp = 0.24;
-float kd = 0.025/ (2 * 0.003);
+float kp = 0.20;
+float kd = 0.018/ (2 * 0.003);
 
 #define MPU6050      0x68
 #define ACCEL_CONFIG 0x1C
@@ -64,7 +64,7 @@ float Acc_angle;
 bool vertical = false;
 bool GyZ_filter_on = true;
 
-#define Gyro_amount 0.997
+#define Gyro_amount 0.990
 
 // Motor control---------------------------------------------------
 #define PWM_A_MOTOR1 OCR2A
@@ -475,7 +475,7 @@ void angle_setup()
   AcX_offset = 0;
   AcY_offset = 0;
 
-  robot_angle = atan2((float)(AcY_avg + AcY_offset), -(float)(AcX_avg + AcX_offset)) * 57.2958f;
+  robot_angle = atan2(-(float)(AcY_avg + AcY_offset), -(float)(AcX_avg + AcX_offset)) * 57.2958f;
 
   for (uint8_t i = 0; i < 16; i++)
   {
@@ -517,11 +517,11 @@ void angle_calc()
   AcY += AcY_offset;
   GyZ += GyZ_offset;
 // В angle_calc():
-int32_t ax = (int32_t)AcX + AcX_offset;
-int32_t ay = -(int32_t)AcY + AcY_offset;
-robot_angle -= GyZ * 6.07968E-5;
-//robot_angle -= GyZ * 3.114E-5f;
-Acc_angle = atan2((float)ay, -(float)ax) * 57.2958f;
+
+robot_angle -= GyZ *2 * 3.114E-5f;
+
+  // 2. Единая формула с angle_setup()
+Acc_angle = atan2((float)-AcY, (float)-AcX) * 57.2958f;
 //Acc_angle = atan2((float)AcX, (float)AcY) * 57.2958f;
 robot_angle = robot_angle * Gyro_amount + Acc_angle * (1.0f - Gyro_amount);
 
