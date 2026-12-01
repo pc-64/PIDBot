@@ -1,15 +1,21 @@
+
 #!/usr/bin/env bash
 set -euo pipefail
 
 # Default configuration
-SSID="PIDBot-AP"
-PASS="robotpass"
-BAUD="230400"
+SSID="ksusha199"
+PASS="Super199"
+BAUD="115200"
 WEB_PORT="8000"
 COUNTRY="RU"
 OUT_IMG="./pidbot-rpi5-ap.img"
 FORCE_SIM="false"
 INSECURE_TLS="false"
+WIFI_BAND="2.4"
+WIFI_CHANNEL=""
+BT_MAC=""
+BT_CHANNEL="1"
+BT_PIN="1234"
 
 # Full unshortened URLs (assembled cleanly to avoid markdown/UI truncation)
 RPI_HOST="downloads.raspberrypi.com"
@@ -17,7 +23,7 @@ RPI_PATH="/raspios_lite_arm64/images/"
 BASE_INDEX_URL="https://${RPI_HOST}${RPI_PATH}"
 
 GH_HOST="raw.githubusercontent.com"
-GH_PATH="/pc-64/PIDBot/refs/heads/main/tools/read_com_live3.py"
+GH_PATH="/pc-64/PIDBot/refs/heads/main/tools/read_com_live.py"
 APP_RAW_URL="https://${GH_HOST}${GH_PATH}"
 
 TMP_DIR=""
@@ -41,6 +47,11 @@ Options:
   -c, --country <code>    2-letter uppercase ISO Wi-Fi country code (default: ${COUNTRY})
   -o, --out <file.img>    Output .img file path (default: ${OUT_IMG})
       --sim               Force physics simulation mode even if USB serial is attached
+      --band <2.4|5>      Wi-Fi AP frequency band: 2.4 or 5 GHz (default: ${WIFI_BAND})
+      --channel <num>     Wi-Fi AP channel (default: 6 for 2.4 GHz, 36 for 5 GHz)
+      --bt-mac <addr>     Bind Bluetooth RFCOMM0 to MAC address (e.g. 00:23:00:01:08:F4)
+      --bt-channel <num>  Bluetooth RFCOMM channel (default: ${BT_CHANNEL})
+      --bt-pin <pin>      Bluetooth legacy PIN code for auto-pairing (default: ${BT_PIN})
   -k, --insecure          Bypass host TLS certificate verification during build downloads
   -h, --help              Show this help message and exit
 EOF
@@ -113,6 +124,31 @@ while [[ $# -gt 0 ]]; do
             FORCE_SIM="true"
             shift
             ;;
+        --band)
+            [[ $# -lt 2 ]] && { echo "Error: $1 requires a value." >&2; exit 1; }
+            WIFI_BAND="$2"
+            shift 2
+            ;;
+        --channel)
+            [[ $# -lt 2 ]] && { echo "Error: $1 requires a value." >&2; exit 1; }
+            WIFI_CHANNEL="$2"
+            shift 2
+            ;;
+        --bt-mac)
+            [[ $# -lt 2 ]] && { echo "Error: $1 requires a value." >&2; exit 1; }
+            BT_MAC="$2"
+            shift 2
+            ;;
+        --bt-channel)
+            [[ $# -lt 2 ]] && { echo "Error: $1 requires a value." >&2; exit 1; }
+            BT_CHANNEL="$2"
+            shift 2
+            ;;
+        --bt-pin)
+            [[ $# -lt 2 ]] && { echo "Error: $1 requires a value." >&2; exit 1; }
+            BT_PIN="$2"
+            shift 2
+            ;;
         -k|--insecure)
             INSECURE_TLS="true"
             shift
@@ -152,6 +188,37 @@ fi
 
 if ! [[ "${COUNTRY}" =~ ^[A-Z]{2}$ ]]; then
     echo "Error: --country must be a 2-letter uppercase ISO country code (e.g., RU, US, DE)." >&2
+    exit 1
+fi
+
+
+case "${WIFI_BAND}" in
+    2.4|2.4ghz|2.4GHz|bg)
+        NM_BAND="bg"
+        : "${WIFI_CHANNEL:=6}"
+        ;;
+    5|5ghz|5GHz|a)
+        NM_BAND="a"
+        : "${WIFI_CHANNEL:=36}"
+        ;;
+    *)
+        echo "Error: --band must be '2.4' or '5'." >&2
+        exit 1
+        ;;
+esac
+
+if ! [[ "${WIFI_CHANNEL}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Error: --channel must be a positive integer." >&2
+    exit 1
+fi
+
+if [[ -n "${BT_MAC}" ]] && ! [[ "${BT_MAC}" =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]]; then
+    echo "Error: --bt-mac must be a valid MAC address (e.g., 00:23:00:01:08:F4)." >&2
+    exit 1
+fi
+
+if ! [[ "${BT_CHANNEL}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Error: --bt-channel must be a positive integer." >&2
     exit 1
 fi
 
@@ -223,15 +290,53 @@ fi
 
 FULL_IMG_URL="${RELEASE_URL}${IMG_XZ_NAME}"
 ARCHIVE_PATH="${TMP_DIR}/${IMG_XZ_NAME}"
-PY_APP_LOCAL="${TMP_DIR}/read_com_live3.py"
+PY_APP_LOCAL="${TMP_DIR}/read_com_live.py"
 
-echo "[2/5] Downloading ${IMG_XZ_NAME} and bundling read_com_live3.py for offline boot..."
+echo "[2/5] Downloading ${IMG_XZ_NAME} and bundling read_com_live.py for offline boot..."
 curl -fL "${CURL_TLS_OPTS[@]}" --progress-bar --retry 5 --retry-delay 2 "${FULL_IMG_URL}" -o "${ARCHIVE_PATH}"
-curl -fsSL "${CURL_TLS_OPTS[@]}" --retry 5 --retry-delay 2 "${APP_RAW_URL}" -o "${PY_APP_LOCAL}"
+if [[ -f "$(dirname "$0")/read_com_live.py" ]]; then
+    cp "$(dirname "$0")/read_com_live.py" "${PY_APP_LOCAL}"
+else
+    curl -fsSL "${CURL_TLS_OPTS[@]}" --retry 5 --retry-delay 2 "${APP_RAW_URL}" -o "${PY_APP_LOCAL}"
+fi
 
 if ! grep -q "ThreadingHTTPServer" "${PY_APP_LOCAL}"; then
-    echo "Error: Downloaded read_com_live3.py looks invalid (missing ThreadingHTTPServer)." >&2
+    echo "Error: Downloaded read_com_live.py looks invalid (missing ThreadingHTTPServer)." >&2
     exit 1
+fi
+
+# Bundle offline .deb packages (python3-serial, bluetooth, pi-bluetooth)
+DEB_STAGE_DIR="${TMP_DIR}/offline-debs"
+mkdir -p "${DEB_STAGE_DIR}"
+
+fetch_latest_deb() {
+    local pool_url="$1"
+    local pattern="$2"
+    local html deb_name
+    html=$(curl -fsSL "${CURL_TLS_OPTS[@]}" "${pool_url}" || true)
+    deb_name=$(printf '%s
+' "${html}" | grep -oE "href=\"${pattern}\"" | sed -E 's/^href="|"$//g' | sort -V | tail -n 1 || true)
+    if [[ -n "${deb_name}" ]]; then
+        if curl -fsSL "${CURL_TLS_OPTS[@]}" --retry 3 "${pool_url}${deb_name}" -o "${DEB_STAGE_DIR}/${deb_name}"; then
+            echo "    Bundled ${deb_name} for offline install."
+            return 0
+        fi
+    fi
+    return 1
+}
+
+DEB_MAIN_HOST="deb.debian.org"
+RPI_ARCH_SUB="archive"
+RPI_ARCH_DOM="raspberrypi.com"
+RPI_ARCHIVE_HOST="${RPI_ARCH_SUB}.${RPI_ARCH_DOM}"
+
+fetch_latest_deb "https://${DEB_MAIN_HOST}/debian/pool/main/p/pyserial/" 'python3-serial_[^"]+_all\.deb' || true
+fetch_latest_deb "https://${RPI_ARCHIVE_HOST}/debian/pool/main/b/bluez/" 'bluetooth_[^"]+_all\.deb' || true
+fetch_latest_deb "https://${RPI_ARCHIVE_HOST}/debian/pool/main/p/pi-bluetooth/" 'pi-bluetooth_[^"]+_all\.deb' || true
+
+DEBS_TAR_B64=""
+if compgen -G "${DEB_STAGE_DIR}/*.deb" >/dev/null; then
+    DEBS_TAR_B64=$(tar -C "${DEB_STAGE_DIR}" -cf - . | base64 -w 0)
 fi
 
 APP_B64=$(base64 -w 0 "${PY_APP_LOCAL}")
@@ -335,10 +440,15 @@ write_files:
       PIDBOT_WEB_PORT=__WEB_PORT__
       PIDBOT_FORCE_SIM=__FORCE_SIM__
 
-  - path: /home/pi/pidbot/read_com_live3.py
+  - path: /home/pi/pidbot/read_com_live.py
     permissions: '0755'
     encoding: b64
     content: __APP_B64__
+
+  - path: /tmp/pidbot-debs.tar
+    permissions: '0644'
+    encoding: b64
+    content: __DEBS_TAR_B64__
 
   - path: /usr/local/bin/patch-pidbot.py
     permissions: '0755'
@@ -350,9 +460,9 @@ write_files:
       import sys
       import textwrap
 
-      target_arg = sys.argv[1] if len(sys.argv) > 1 else "/home/pi/pidbot/read_com_live3.py"
+      target_arg = sys.argv[1] if len(sys.argv) > 1 else "/home/pi/pidbot/read_com_live.py"
       target = pathlib.Path(target_arg)
-      src = target.read_text(encoding="utf-8")
+      src = target.read_text(encoding="utf-8").replace('HTML_PAGE = """', 'HTML_PAGE = r"""', 1)
 
       # Bind ThreadingHTTPServer to all interfaces (0.0.0.0) instead of localhost/127.0.0.1
       src = re.sub(
@@ -472,11 +582,11 @@ write_files:
           source /etc/default/pidbot
       fi
 
-      SCRIPT_PATH="/home/pi/pidbot/read_com_live3.py"
+      SCRIPT_PATH="/home/pi/pidbot/read_com_live.py"
       SERIAL_DEV=""
 
       if [[ "${PIDBOT_FORCE_SIM}" != "true" ]]; then
-          for dev in /dev/ttyUSB* /dev/ttyACM*; do
+          for dev in /dev/ttyUSB* /dev/ttyACM* /dev/rfcomm*; do
               if [[ -e "${dev}" ]]; then
                   SERIAL_DEV="${dev}"
                   break
@@ -496,7 +606,109 @@ write_files:
     permissions: '0644'
     owner: root:root
     content: |
-      ACTION=="add|remove", SUBSYSTEM=="tty", KERNEL=="ttyUSB[0-9]*|ttyACM[0-9]*", RUN+="/usr/bin/systemctl restart --no-block pidbot.service"
+      ACTION=="add|remove", SUBSYSTEM=="tty", KERNEL=="ttyUSB[0-9]*|ttyACM[0-9]*|rfcomm[0-9]*", RUN+="/usr/bin/systemctl restart --no-block pidbot.service"
+
+  - path: /usr/local/bin/pidbot-bt-pair.py
+    permissions: '0755'
+    owner: root:root
+    content: |
+      #!/usr/bin/env python3
+      import os
+      import pty
+      import select
+      import subprocess
+      import sys
+      import time
+
+      mac = sys.argv[1].upper() if len(sys.argv) > 1 else ""
+      pin = sys.argv[2] if len(sys.argv) > 2 else "1234"
+      if not mac:
+          sys.exit(0)
+
+      subprocess.run(["bluetoothctl", "power", "on"], check=False, timeout=5)
+      time.sleep(1)
+
+      info = subprocess.run(["bluetoothctl", "info", mac], capture_output=True, text=True, timeout=5)
+      if "Paired: yes" in info.stdout:
+          subprocess.run(["bluetoothctl", "trust", mac], check=False, timeout=5)
+          sys.exit(0)
+
+      master_fd, slave_fd = pty.openpty()
+      proc = subprocess.Popen(
+          ["bluetoothctl"],
+          stdin=slave_fd,
+          stdout=slave_fd,
+          stderr=slave_fd,
+          close_fds=True,
+      )
+      os.close(slave_fd)
+
+      def send_cmd(cmd: str) -> None:
+          os.write(master_fd, (cmd + chr(10)).encode("utf-8"))
+
+      send_cmd("agent KeyboardDisplay")
+      send_cmd("default-agent")
+      send_cmd("scan on")
+
+      buf = ""
+      paired = False
+      scan_stopped = False
+      deadline = time.time() + 25
+
+      try:
+          while time.time() < deadline:
+              r, _, _ = select.select([master_fd], [], [], 0.5)
+              if r:
+                  try:
+                      chunk = os.read(master_fd, 1024).decode("utf-8", errors="ignore")
+                  except OSError:
+                      break
+                  buf += chunk
+                  low = buf.lower()
+                  if not scan_stopped and mac.lower() in low:
+                      scan_stopped = True
+                      send_cmd("scan off")
+                      time.sleep(0.5)
+                      send_cmd(f"pair {mac}")
+                  if "enter pin code" in low or "request pincode" in low:
+                      send_cmd(pin)
+                      buf = ""
+                  elif "confirm passkey" in low or "(yes/no)" in low:
+                      send_cmd("yes")
+                      buf = ""
+                  elif "pairing successful" in low or "alreadyexists" in low:
+                      paired = True
+                      break
+          send_cmd("scan off")
+          send_cmd(f"trust {mac}")
+          send_cmd("quit")
+      finally:
+          os.close(master_fd)
+          try:
+              proc.wait(timeout=3)
+          except subprocess.TimeoutExpired:
+              proc.kill()
+
+      sys.exit(0 if paired else 1)
+
+  - path: /etc/systemd/system/rfcomm-pidbot.service
+    permissions: '0644'
+    owner: root:root
+    content: |
+      [Unit]
+      Description=Bind Bluetooth RFCOMM0 for PIDBot
+      After=bluetooth.service
+      Requires=bluetooth.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStartPre=/usr/sbin/rfkill unblock bluetooth
+      ExecStart=/usr/bin/rfcomm bind 0 __BT_MAC__ __BT_CHANNEL__
+      ExecStop=/usr/bin/rfcomm release 0
+
+      [Install]
+      WantedBy=multi-user.target
 
   - path: /etc/systemd/system/pidbot.service
     permissions: '0644'
@@ -504,7 +716,8 @@ write_files:
     content: |
       [Unit]
       Description=PIDBot Telemetry and Control Service
-      After=network.target NetworkManager.service
+      After=network.target NetworkManager.service rfcomm-pidbot.service
+      Wants=rfcomm-pidbot.service
 
       [Service]
       Type=simple
@@ -529,7 +742,15 @@ runcmd:
       # Configure regulatory domain and unblock Wi-Fi
       raspi-config nonint do_wifi_country __COUNTRY__ || true
       iw reg set __COUNTRY__ || true
+      if [[ -s /tmp/pidbot-debs.tar ]]; then
+          mkdir -p /tmp/pidbot-debs
+          tar -xf /tmp/pidbot-debs.tar -C /tmp/pidbot-debs
+          dpkg -i /tmp/pidbot-debs/*.deb || true
+          rm -rf /tmp/pidbot-debs
+      fi
+      rm -f /tmp/pidbot-debs.tar
       rfkill unblock wifi || true
+      rfkill unblock bluetooth || true
 
       # Ensure NetworkManager is active and clean existing wireless profiles
       systemctl enable --now NetworkManager
@@ -541,7 +762,8 @@ runcmd:
       nmcli connection add type wifi ifname wlan0 con-name "PIDBot-AP" autoconnect yes ssid __BASH_SSID__
       nmcli connection modify "PIDBot-AP" \
           802-11-wireless.mode ap \
-          802-11-wireless.band bg \
+          802-11-wireless.band __NM_BAND__ \
+          802-11-wireless.channel __WIFI_CHANNEL__ \
           wifi-sec.key-mgmt wpa-psk \
           wifi-sec.psk __BASH_PASS__ \
           ipv4.method shared \
@@ -550,14 +772,25 @@ runcmd:
       nmcli connection up "PIDBot-AP" || true
 
       # Patch embedded PIDBot telemetry script (100% offline)
-      /usr/local/bin/patch-pidbot.py /home/pi/pidbot/read_com_live3.py
+      /usr/local/bin/patch-pidbot.py /home/pi/pidbot/read_com_live.py
       chown -R pi:pi /home/pi/pidbot
-      chmod +x /home/pi/pidbot/read_com_live3.py
+      chmod +x /home/pi/pidbot/read_com_live.py
 
       # Reload udev and enable PIDBot systemd service
       udevadm control --reload-rules
       systemctl daemon-reload
-      systemctl enable --now pidbot.service
+      if [[ -n "__BT_MAC__" ]]; then
+          systemctl enable bluetooth.service || true
+          systemctl start --no-block bluetooth.service || true
+          sleep 5
+          timeout 35 /usr/local/bin/pidbot-bt-pair.py "__BT_MAC__" "__BT_PIN__" || true
+          systemctl enable rfcomm-pidbot.service || true
+          systemctl start --no-block rfcomm-pidbot.service || true
+      else
+          rm -f /etc/systemd/system/rfcomm-pidbot.service
+          systemctl daemon-reload
+      fi
+      systemctl enable pidbot.service && systemctl start --no-block pidbot.service
 EOF
 
 
@@ -568,8 +801,14 @@ USER_DATA_CONTENT="${USER_DATA_CONTENT//__WEB_PORT__/${WEB_PORT}}"
 USER_DATA_CONTENT="${USER_DATA_CONTENT//__FORCE_SIM__/${FORCE_SIM}}"
 USER_DATA_CONTENT="${USER_DATA_CONTENT//__COUNTRY__/${COUNTRY}}"
 USER_DATA_CONTENT="${USER_DATA_CONTENT//__BASH_SSID__/${BASH_SSID}}"
-USER_DATA_CONTENT="${USER_DATA_CONTENT//__BASH_PASS__/${BASH_PASS}}"
 USER_DATA_CONTENT="${USER_DATA_CONTENT//__APP_B64__/${APP_B64}}"
+USER_DATA_CONTENT="${USER_DATA_CONTENT//__BASH_PASS__/${BASH_PASS}}"
+USER_DATA_CONTENT="${USER_DATA_CONTENT//__NM_BAND__/${NM_BAND}}"
+USER_DATA_CONTENT="${USER_DATA_CONTENT//__WIFI_CHANNEL__/${WIFI_CHANNEL}}"
+USER_DATA_CONTENT="${USER_DATA_CONTENT//__DEBS_TAR_B64__/${DEBS_TAR_B64}}"
+USER_DATA_CONTENT="${USER_DATA_CONTENT//__BT_MAC__/${BT_MAC}}"
+USER_DATA_CONTENT="${USER_DATA_CONTENT//__BT_CHANNEL__/${BT_CHANNEL}}"
+USER_DATA_CONTENT="${USER_DATA_CONTENT//__BT_PIN__/${BT_PIN}}"
 printf '%s\n' "${USER_DATA_CONTENT}" > "${MOUNT_DIR}/user-data"
 
 sync
@@ -592,6 +831,7 @@ echo ""
 echo "[+] Success! 100% offline ready-to-flash image created at: ${OUT_IMG}"
 echo "    AP SSID:   ${SSID}"
 echo "    AP Pass:   ${PASS}"
+echo "    AP Band:   ${WIFI_BAND} GHz (channel ${WIFI_CHANNEL})"
 echo "    AP IP:     10.42.0.1"
 echo "    Web UI:    http://10.42.0.1:${WEB_PORT}"
 echo "    SSH:       ssh pi@10.42.0.1"
