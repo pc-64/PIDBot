@@ -18,7 +18,7 @@
 1. **Скачайте и запустите скрипт сборки** на Linux-машине или Raspberry Pi (требуются утилиты `curl`, `xz`, `losetup`, `python3`):
 
    ```bash
-   curl -fsSL https://githubusercontent.com -o build_pidbot_image.sh
+   curl -fsSL https://raw.githubusercontent.com/pc-64/PIDBot/refs/heads/main/tools/build_pidbot_image.sh -o build_pidbot_image.sh
    chmod +x build_pidbot_image.sh
 
    sudo ./build_pidbot_image.sh \
