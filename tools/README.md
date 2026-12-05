@@ -13,7 +13,7 @@ The `tools/build_pidbot_image.sh` script builds a 100% offline, ready-to-flash *
 1. **Download and run the image builder** on a Linux host (or Raspberry Pi) with `curl`, `xz`, `losetup`, and `python3` installed:
 
    ```bash
-   curl -fsSL https://githubusercontent.com -o build_pidbot_image.sh
+   curl -fsSL https://raw.githubusercontent.com/pc-64/PIDBot/refs/heads/main/tools/build_pidbot_image.sh -o build_pidbot_image.sh
    chmod +x build_pidbot_image.sh
 
    sudo ./build_pidbot_image.sh \
