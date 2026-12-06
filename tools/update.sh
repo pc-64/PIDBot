@@ -1,3 +1,4 @@
+# pip3 install torch numpy pyserial prompt_toolkit
 sed -i \
   -e 's/^BAUD="230400"/BAUD="115200"\nBT_MAC="00:23:00:01:08:F4"\nBT_CHANNEL="1"\nBT_PIN="1234"/' \
   -e 's|for dev in /dev/ttyUSB\* /dev/ttyACM\*;|for dev in /dev/ttyUSB* /dev/ttyACM* /dev/rfcomm0;|' \
